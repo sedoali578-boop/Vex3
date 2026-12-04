@@ -1,0 +1,14 @@
+*/15 * * * * /data/data/com.termux/files/home/hermes-suite/health-watch.sh
+7 * * * * bash ~/hermes-suite/self-maintenance.sh
+*/5 * * * * /data/data/com.termux/files/usr/bin/bash /data/data/com.termux/files/home/vex-services.sh >/dev/null 2>&1
+0 * * * * /data/data/com.termux/files/usr/bin/bash /data/data/com.termux/files/home/vex-github-sync.sh >/dev/null 2>&1
+0 3 * * * /data/data/com.termux/files/usr/bin/bash /data/data/com.termux/files/home/vex-services.sh backup >/dev/null 2>&1
+* * * * * /data/data/com.termux/files/usr/bin/bash /data/data/com.termux/files/home/vex-hermes drain
+0 * * * * /data/data/com.termux/files/usr/bin/bash /data/data/com.termux/files/home/vex-hermes speed
+0 * * * * /data/data/com.termux/files/usr/bin/bash /data/data/com.termux/files/home/vex-evolve check
+0 3 * * * /data/data/com.termux/files/usr/bin/bash /data/data/com.termux/files/home/vex-evolve daily
+*/5 * * * * /data/data/com.termux/files/usr/bin/bash /data/data/com.termux/files/home/vex-9router heal
+* * * * * /data/data/com.termux/files/usr/bin/bash /data/data/com.termux/files/home/vex-bridge-executor
+0 * * * * /data/data/com.termux/files/usr/bin/bash /data/data/com.termux/files/home/vex-master full
+0 */6 * * * /data/data/com.termux/files/usr/bin/bash /data/data/com.termux/files/home/vex-gh-backup
+0 3 * * * /data/data/com.termux/files/usr/bin/bash /data/data/com.termux/files/home/vex-backup

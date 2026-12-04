@@ -1,0 +1,12 @@
+#!/data/data/com.termux/files/usr/bin/bash
+set -u
+PKG="/data/data/com.termux/files/usr/bin"
+BRIDGE="$HOME/vex-bridge"
+DEST="$HOME/vex-backups"; mkdir -p "$DEST"
+STAMP=$(date +%Y%m%d-%H%M)
+tar -czf "$DEST/vex-backup-$STAMP.tar.gz" ~/vex* ~/.termux/boot/vex-hermes-boot 2>/dev/null
+proot-distro login ubuntu -- bash -c '
+  tar -czf /vex-bridge/ubuntu-state.tar.gz /root/.hermes/memories /root/.openclaw/openclaw.json 2>/dev/null
+' && mv "$BRIDGE/ubuntu-state.tar.gz" "$DEST/ubuntu-$STAMP.tar.gz" 2>/dev/null
+ls -t "$DEST"/vex-backup-*.tar.gz 2>/dev/null | tail -n +8 | xargs rm -f 2>/dev/null
+echo "✅ نسخة محلية: $DEST/vex-backup-$STAMP.tar.gz"
