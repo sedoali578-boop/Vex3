@@ -1,0 +1,153 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# ═══════════════════════════════════════════════════════
+#  vex-9router v2.1 — دمج كامل تلقائي دائم بلا تدخل يدوي
+#  auto = تثبيت · تشغيل · اختبار · ربط OpenClaw · دمج · بقاء دائم
+# ═══════════════════════════════════════════════════════
+set -u
+PKG="/data/data/com.termux/files/usr/bin"
+NOTIFY="$HOME/vex-notify.sh"
+PORT=20128
+notify() { [ -x "$NOTIFY" ] && "$PKG/bash" "$NOTIFY" "🔀 $1" 2>/dev/null; }
+
+m1_install() {
+  echo "── 1/5 التثبيت"
+  proot-distro login ubuntu -- bash -c '
+    command -v node >/dev/null 2>&1 || { echo "⚙️ Node مفقود — تثبيت تلقائي..."; apt-get update -qq && apt-get install -y -qq nodejs npm >/dev/null 2>&1; }
+    command -v node >/dev/null 2>&1 || { echo "❌ فشل تثبيت Node"; exit 1; }
+    command -v 9router >/dev/null 2>&1 && { echo "✅ 9Router مثبت أصلًا"; exit 0; }
+    npm install -g 9router >/dev/null 2>&1
+    command -v 9router >/dev/null 2>&1 && echo "✅ ثُبّت 9Router" || { echo "❌ فشل تثبيت 9router — نفّذ يدويًا: npm install -g 9router"; exit 1; }
+  ' || return 1
+}
+
+m2_start() {
+  echo "── 2/5 التشغيل"
+  proot-distro login ubuntu -- bash -c '
+    pgrep -f 9router >/dev/null 2>&1 && { echo "✅ يعمل أصلًا"; exit 0; }
+    nohup 9router > /root/.9router-run.log 2>&1 &
+    for i in $(seq 1 12); do
+      sleep 5
+      pgrep -f 9router >/dev/null 2>&1 && { echo "✅ حية (بعد $((i*5)) ثانية)"; exit 0; }
+    done
+    echo "❌ لم تنهض خلال 60 ثانية — آخر السجل:"; tail -15 /root/.9router-run.log; exit 1
+  ' || return 1
+}
+
+m3_test() {
+  echo "── 3/5 الاختبار الحي للواجهة"
+  local code
+  code=$($PKG/curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/v1/models" --max-time 15 2>/dev/null)
+  [ "$code" = "200" ] || [ "$code" = "401" ] || { echo "❌ لا استجابة (HTTP ${code:-0})"; return 1; }
+  echo "✅ تستجيب (HTTP $code)"
+}
+
+m4_openclaw() {
+  echo "── 4/5 ربط OpenClaw (مؤتمت بالكامل)"
+  proot-distro login ubuntu -- bash -c '
+set -u
+CFG="/root/.openclaw/openclaw.json"
+[ -f "$CFG" ] || { echo "⚠️ openclaw.json غير موجود — سيُربط تلقائيًا عند تثبيت OpenClaw (أعِد: vex-9router auto)"; exit 0; }
+cp "$CFG" "$CFG.bak.$(date +%s)"
+API_KEY=$(python3 -c "
+import sqlite3, sys
+try:
+    db = sqlite3.connect(\"/root/.9router/db/data.sqlite\")
+    for (t,) in db.execute(\"SELECT name FROM sqlite_master WHERE type=:t\", {\"t\":\"table\"}).fetchall():
+        try:
+            cols = [c[1] for c in db.execute(f\"PRAGMA table_info({t})\").fetchall()]
+            for col in cols:
+                if \"key\" in col.lower():
+                    for (v,) in db.execute(f\"SELECT {col} FROM {t}\").fetchall():
+                        if isinstance(v,str) and v.startswith(\"sk_\"): print(v); sys.exit()
+        except Exception: pass
+except Exception: pass
+print(\"\")
+" 2>/dev/null)
+[ -z "$API_KEY" ] && API_KEY="sk_9router"
+echo "🔑 المفتاح: ${API_KEY:0:8}... (من قاعدة البيانات أو الافتراضي الموثق)"
+python3 - "$API_KEY" << "PYEOF"
+import json, sys
+key = sys.argv[1]
+path = "/root/.openclaw/openclaw.json"
+cfg = json.load(open(path))
+cfg.setdefault("agents", {}).setdefault("defaults", {}).setdefault("model", {})
+cfg["agents"]["defaults"]["model"]["primary"] = "9router/kr/claude-sonnet-4.5"
+prov = cfg.setdefault("models", {}).setdefault("providers", {}).setdefault("9router", {})
+prov["baseUrl"] = "http://127.0.0.1:20128/v1"
+prov["apiKey"] = key
+prov["api"] = "openai-completions"
+prov["models"] = [
+    {"id": "kr/claude-sonnet-4.5", "name": "Claude Sonnet 4.5 (Kiro Free)"},
+    {"id": "kr/glm-5", "name": "GLM-5 (Kiro Free)"},
+    {"id": "oc/auto", "name": "OpenCode Free (auto)"}
+]
+json.dump(cfg, open(path, "w"), indent=2, ensure_ascii=False)
+print("✅ أُدمج المزوّد (JSON سليم مضمون)")
+PYEOF
+[ $? -ne 0 ] && { echo "❌ فشل الدمج — النسخة الاحتياطية محفوظة"; exit 1; }
+python3 -c "import json; json.load(open(\"$CFG\"))" && echo "✅ JSON سليم بعد التعديل"
+' || return 1
+}
+
+m5_evolve() {
+  echo "── 5/5 الدمج بالمنظومة + البقاء الدائم"
+  if [ -f ~/vex-evolve ] && ! grep -q 'decolua/9router' ~/vex-evolve 2>/dev/null; then
+    awk '/hyperframes/ && !done {print; print "  \"decolua/9router|9Router\""; done=1; next} {print}' \
+      ~/vex-evolve > ~/vex-evolve.new && mv ~/vex-evolve.new ~/vex-evolve && chmod +x ~/vex-evolve
+  fi
+  echo "✅ vex-evolve يراقبه (إن وُجد)"
+  if [ -f ~/vex-guard ] && ! grep -q '20128' ~/vex-guard 2>/dev/null; then
+    sed -i 's/for port in 9120 3001; do/for port in 9120 3001 20128; do/' ~/vex-guard
+  fi
+  echo "✅ vex-guard يراقب المنفذ (إن وُجد)"
+  ( crontab -l 2>/dev/null | grep -v 'vex-9router heal'
+    echo "*/5 * * * * $PKG/bash $HOME/vex-9router heal" ) | crontab -
+  echo "✅ الإصلاح الذاتي مجدول (كل 5 دقائق)"
+  proot-distro login ubuntu -- bash -c '
+    mkdir -p /root/.hermes/memories
+    grep -q "9Router" /root/.hermes/memories/AGENT_RULES.md 2>/dev/null || cat >> /root/.hermes/memories/AGENT_RULES.md << "R9_EOF"
+
+## 🔀 قاعدة 9Router (رُسّخت 2026-12-05 — دائمة)
+- عند خطأ rate_limit (429): جرّب 127.0.0.1:20128 قبل الانتظار.
+- 9Router مسار ثانٍ بجانب FreeLLMAPI — كلاهما مشروع.
+R9_EOF
+    echo "✅ القاعدة في ذاكرة Hermes"'
+}
+
+cmd_heal() {
+  proot-distro login ubuntu -- bash -c 'pgrep -f 9router >/dev/null 2>&1 && exit 0; nohup 9router > /root/.9router-run.log 2>&1 & sleep 8; pgrep -f 9router >/dev/null && echo healed || exit 1' \
+    | grep -q healed && notify "9Router سقط فأُعيد تشغيله تلقائيًا (إصلاح ذاتي)"
+}
+
+cmd_auto() {
+  echo "═══ التشغيل التلقائي الكامل: 9Router → VEX3 ═══"
+  m1_install  || { echo "🛑 توقف: 1 — أعد: vex-9router auto"; return 1; }
+  m2_start    || { echo "🛑 توقف: 2 — أعد: vex-9router auto"; return 1; }
+  m3_test     || { echo "🛑 توقف: 3 — أعد: vex-9router auto"; return 1; }
+  m4_openclaw || { echo "🛑 توقف: 4 — النسخ الاحتياطية محفوظة"; return 1; }
+  m5_evolve   || return 1
+  echo ""
+  echo "═══ ✅ اكتمل كل شيء: مثبّت · يعمل · مربوط · مدمج · دائم ═══"
+  echo "⚠️ المتبقي عليك فقط: غيّر كلمة مرور اللوحة 123456 + رسالة تجريبية لـ OpenClaw"
+  notify "9Router: دمج كامل تلقائي اكتمل ✅ (تثبيت·تشغيل·ربط·دمج·بقاء)"
+}
+
+cmd_status() {
+  echo "═══ 9Router في VEX3 ═══"
+  proot-distro login ubuntu -- bash -c 'pgrep -f "[9]router" >/dev/null && echo "🟢 حية" || echo "🔴 متوقفة"'
+  echo "🔌 HTTP: $($PKG/curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:$PORT/v1/models --max-time 5 2>/dev/null || echo 'بلا رد')"
+  echo "🧬 evolve: $(grep -c 'decolua/9router' ~/vex-evolve 2>/dev/null) · 🛡️ guard: $(grep -c '20128' ~/vex-guard 2>/dev/null) · ♻️ heal: $(crontab -l 2>/dev/null | grep -c 'vex-9router heal')"
+}
+cmd_stop()   { proot-distro login ubuntu -- bash -c 'pkill -f "[9]router"'; echo "🛑 توقف (heal سيعيده خلال 5 دقائق — remove للإزالة الكاملة)"; }
+cmd_remove() { proot-distro login ubuntu -- bash -c 'pkill -f "[9]router"; npm uninstall -g 9router 2>/dev/null; rm -rf /root/.9router /root/.9router-run.log'
+  ( crontab -l 2>/dev/null | grep -v 'vex-9router heal' ) | crontab -
+  echo "🗑️ أُزيل بالكامل"; notify "أُزيل 9Router — تراجع كامل"; }
+
+case "${1:-auto}" in
+  auto)   cmd_auto ;;
+  heal)   cmd_heal ;;
+  status) cmd_status ;;
+  stop)   cmd_stop ;;
+  remove) cmd_remove ;;
+  *)      echo "vex-9router — auto · heal · status · stop · remove" ;;
+esac
