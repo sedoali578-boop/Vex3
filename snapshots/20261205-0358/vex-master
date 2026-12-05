@@ -1,0 +1,89 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# ═══════════════════════════════════════════════════════
+#  vex-master v1.1 — فحص · إصلاح · تطوير (النسخة المصححة)
+#  Hermes هو المنطلق والمتحكم — كل النتائج تُكتب في ذاكرته
+# ═══════════════════════════════════════════════════════
+set -u
+PKG="/data/data/com.termux/files/usr/bin"
+NOTIFY="$HOME/vex-notify.sh"
+BRIDGE="$HOME/vex-bridge"
+REPORT="$BRIDGE/logs/master-report.txt"
+notify() { [ -x "$NOTIFY" ] && "$PKG/bash" "$NOTIFY" "🏛️ $1" 2>/dev/null; }
+MODE="${1:-full}"
+U() { proot-distro login ubuntu -- bash -c "$1"; }   # الدالة المصححة
+: > "$REPORT"
+report() { echo "$1" | tee -a "$REPORT"; }
+report "═══ 🏛️ تقرير vex-master v1.1 ($MODE) — $(date '+%Y-%m-%d %H:%M') ═══"
+
+# ═══ 1) الفحص الشامل ═══
+check_component() {
+  local name="$1" port="$2" proc="$3" alive http
+  alive=$(U "pgrep -f '$proc' >/dev/null && echo yes || echo no")
+  http=$($PKG/curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port" --max-time 5 2>/dev/null)
+  if [ "$alive" = "yes" ] && [ -n "$http" ] && [ "$http" != "000" ]; then
+    report "🟢 $name (:$port) — حي (HTTP $http)"; return 0
+  elif [ "$alive" = "yes" ]; then
+    report "🟡 $name (:$port) — عملية حية لكن المنفذ ${http:-بلا رد}"; return 1
+  else
+    report "🔴 $name (:$port) — متوقف"; return 2
+  fi
+}
+
+report "── 1/4 الفحص الشامل"
+check_component "Hermes Dashboard"  9120 "hermes"    ; C_HERMES=$?
+check_component "OpenClaw"          3000 "openclaw"  ; C_CLAW=$?
+check_component "FreeLLMAPI"        3001 "freellmapi"; C_FLLM=$?
+check_component "9Router"          20128 "9router"   ; C_9R=$?
+check_component "OpenMausBot"       8799 "maus"      ; C_MAUS=$?
+
+# ═══ 2) الإصلاح التلقائي ═══
+repair_component() {
+  local name="$1" code="$2" fix="$3"
+  if [ "$code" != "0" ]; then
+    report "🔧 إصلاح $name..."
+    if eval "$fix"; then report "✅ $name — أُصلح"; else report "❌ $name — فشل الإصلاح"; fi
+  fi
+}
+
+if [ "$MODE" = "repair" ] || [ "$MODE" = "full" ]; then
+  report "── 2/4 الإصلاح التلقائي"
+  repair_component "9Router"    "$C_9R"     '"$PKG/bash" "$HOME/vex-9router" heal'
+  repair_component "Hermes"     "$C_HERMES" 'U "pgrep -f hermes >/dev/null || (nohup hermes >/dev/null 2>&1 &); sleep 5; pgrep -f hermes >/dev/null"'
+  repair_component "OpenClaw"   "$C_CLAW"   'U "pgrep -f openclaw >/dev/null || (nohup openclaw >/dev/null 2>&1 &); sleep 5; pgrep -f openclaw >/dev/null"'
+  repair_component "FreeLLMAPI" "$C_FLLM"   'U "pgrep -f freellmapi >/dev/null || (nohup freellmapi >/dev/null 2>&1 &); sleep 5; pgrep -f freellmapi >/dev/null"'
+fi
+
+# ═══ 3) التطوير الذاتي ═══
+if [ "$MODE" = "evolve" ] || [ "$MODE" = "full" ]; then
+  report "── 3/4 التطوير الذاتي"
+  if [ -x "$HOME/vex-evolve" ]; then
+    "$PKG/bash" "$HOME/vex-evolve" >> "$REPORT" 2>&1 && report "✅ vex-evolve نُفّذ" || report "⚠️ vex-evolve أرجع خطأً — راجع سجله"
+  else report "⚠️ vex-evolve غير موجود"; fi
+  if [ -x "$HOME/vex-guard" ]; then
+    "$PKG/bash" "$HOME/vex-guard" >> "$REPORT" 2>&1 && report "✅ vex-guard نُفّذ" || report "⚠️ vex-guard فشل — راجع سجله"
+  else report "⚠️ vex-guard غير موجود"; fi
+  U 'npm outdated -g 9router >/dev/null 2>&1 && npm update -g 9router >/dev/null 2>&1 && echo "✅ 9Router حُدّث" || echo "✅ 9Router على أحدث إصدار"' >> "$REPORT" 2>&1
+fi
+
+# ═══ 4) التسليم لـ Hermes ═══
+report "── 4/4 التسليم لـ Hermes"
+U '
+mkdir -p /root/.hermes/memories
+cp /vex-bridge/logs/master-report.txt /root/.hermes/memories/LAST_SYSTEM_REPORT.md 2>/dev/null
+grep -q "LAST_SYSTEM_REPORT" /root/.hermes/memories/AGENT_RULES.md 2>/dev/null || cat >> /root/.hermes/memories/AGENT_RULES.md << "M_EOF"
+
+## 🏛️ بروتوكول القيادة (رُسّخ 2026-12-05 — دائم)
+- أنت المنطلق والمتحكم: المستخدم يتعامل معك وحدك، وأنت تنفّذ عبر جسر /vex-bridge.
+- عند كل استيقاظ اقرأ LAST_SYSTEM_REPORT.md — آخر تقرير صحة للمنظومة كاملة.
+- عند طلب «افحص» أو «أصلح» أو «طوّر»: اكتب الأمر المناسب في /vex-bridge/pending/
+  (status-all · heal-9router · run-guard · run-evolve · start-openclaw ·
+  start-freellmapi · start-hermes) ثم اقرأ النتيجة من /vex-bridge/logs/
+  وأبلغ المستخدم بالحقيقة فقط — لا تدّعِ نجاحًا دون دليل.
+M_EOF
+echo "✅ التقرير في ذاكرة Hermes + بروتوكول القيادة مثبّت"
+' >> "$REPORT" 2>&1
+
+report "═══ نهاية التقرير ═══"
+notify "vex-master ($MODE): اكتمل — التقرير في ذاكرة Hermes"
+echo ""
+echo "📄 التقرير الكامل: $REPORT (ومنسوخ في ذاكرة Hermes)"

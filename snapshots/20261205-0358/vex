@@ -1,0 +1,8 @@
+#!/data/data/com.termux/files/usr/bin/bash
+PKG="/data/data/com.termux/files/usr/bin"
+echo "═══ 🏛️ vex: إعادة المنظومة لوضعها الطبيعي ═══"
+echo "── 1/4 إحياء 9Router"; "$PKG/bash" "$HOME/vex-9router" heal
+echo "── 2/4 فحص وإصلاح وتطوير الكل"; "$PKG/bash" "$HOME/vex-master" full
+echo "── 3/4 نسخة محلية"; "$PKG/bash" "$HOME/vex-backup"
+echo "── 4/4 رفع إلى GitHub"; "$PKG/bash" "$HOME/vex-gh-backup"
+echo "═══ ✅ اكتمل كل شيء ═══"
