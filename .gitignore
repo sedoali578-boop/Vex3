@@ -1,0 +1,10 @@
+*.log
+*.bak
+*.safe.*
+*.broken.*
+.env
+*token*
+*secret*
+__pycache__/
+node_modules/
+.github_token
