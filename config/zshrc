@@ -3282,6 +3282,10 @@ export PATH="$HOME/bin:$PATH"
 export PATH="$HOME/bin:$PATH"
 export PATH="$HOME/bin:$PATH"
 export PATH="$HOME/bin:$PATH"
+export PATH="$HOME/bin:$PATH"
+export PATH="$HOME/bin:$PATH"
+export PATH="$HOME/bin:$PATH"
+export PATH="$HOME/bin:$PATH"
 
 __get_openrouter_key() {
   if [ -f "$HOME/.smart-router/.env" ]; then
