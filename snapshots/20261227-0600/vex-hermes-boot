@@ -1,0 +1,4 @@
+#!/data/data/com.termux/files/usr/bin/bash
+sleep 45
+/data/data/com.termux/files/usr/bin/bash /data/data/com.termux/files/home/vex-9router heal >/dev/null 2>&1 &
+/data/data/com.termux/files/usr/bin/bash /data/data/com.termux/files/home/vex-master full >/dev/null 2>&1 &

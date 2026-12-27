@@ -1,0 +1,23 @@
+#!/data/data/com.termux/files/usr/bin/bash
+PKG="/data/data/com.termux/files/usr/bin"
+MODE="${1:-full}"
+REPORT="$HOME/vex-bridge/logs/master-report.txt"
+mkdir -p "$HOME/vex-bridge/logs"
+: > "$REPORT"
+report(){ echo "$1" | tee -a "$REPORT"; }
+notify(){ command -v curl >/dev/null 2>&1 && curl -s -d "$1" ntfy.sh/vex-alerts >/dev/null 2>&1; }
+check(){ local name="$1" port="$2"; local code; code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 4 "http://127.0.0.1:$port/" 2>/dev/null); if [ -n "$code" ] && [ "$code" != "000" ]; then report "🟢 $name (:$port) — حي (HTTP $code)"; else report "🔴 $name (:$port) — لا يستجيب"; fi; }
+report "═══ 🏛️ vex-master v2 (صادق) — $(date +%F_%T) ═══"
+report "── 1/2 الفحص الحقيقي (HTTP فقط)"
+check "9Router" 20128
+check "OpenMausBot" 8799
+check "Hermes" 9120
+if [ "$MODE" = "heal" ] || [ "$MODE" = "full" ]; then
+  report "── 2/2 الإصلاح (9Router فقط)"
+  "$PKG/bash" "$HOME/vex-9router" heal >> "$REPORT" 2>&1
+  check "9Router" 20128
+fi
+report "═══ نهاية التقرير الصادق ═══"
+notify "vex-master ($MODE): اكتمل"
+echo ""
+echo "📄 التقرير: $REPORT"

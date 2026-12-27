@@ -1,0 +1,28 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# ينفّذ أوامر Hermes المعلقة — أمر واحد لكل دورة، مع قائمة بيضاء صارمة
+set -u
+BRIDGE="$HOME/vex-bridge"
+PKG="/data/data/com.termux/files/usr/bin"
+ALLOWED="start-hermes|stop-hermes|start-openclaw|start-freellmapi|heal-9router|status-all|run-guard|run-evolve"
+shopt -s nullglob
+for f in "$BRIDGE/pending"/*.cmd; do
+  cmd=$(cat "$f" 2>/dev/null)
+  ts=$(date +%s)
+  if echo "$cmd" | grep -qE "^($ALLOWED)$"; then
+    case "$cmd" in
+      start-hermes)    proot-distro login ubuntu -- 'pgrep -f "hermes" >/dev/null || nohup hermes >/dev/null 2>&1 & sleep 3' ;;
+      stop-hermes)     proot-distro login ubuntu -- 'pkill -f hermes' ;;
+      start-openclaw)  proot-distro login ubuntu -- 'pgrep -f openclaw >/dev/null || nohup openclaw >/dev/null 2>&1 & sleep 3' ;;
+      start-freellmapi) proot-distro login ubuntu -- 'pgrep -f freellmapi >/dev/null || nohup freellmapi >/dev/null 2>&1 & sleep 3' ;;
+      heal-9router)    "$PKG/bash" "$HOME/vex-9router" heal ;;
+      run-guard)       [ -x "$HOME/vex-guard" ] && "$PKG/bash" "$HOME/vex-guard" ;;
+      run-evolve)      [ -x "$HOME/vex-evolve" ] && "$PKG/bash" "$HOME/vex-evolve" ;;
+      status-all)      "$PKG/bash" "$HOME/vex-9router" status > "$BRIDGE/logs/status-$(date +%H%M).txt" 2>&1 ;;
+    esac
+    echo "[$(date '+%H:%M:%S')] ✅ $cmd" >> "$BRIDGE/logs/executor.log"
+    [ -x "$NOTIFY" ] && "$PKG/bash" "$HOME/vex-notify.sh" "🧠 Hermes نفّذ: $cmd" 2>/dev/null
+  else
+    echo "[$(date '+%H:%M:%S')] 🚫 رُفض أمر خارج القائمة البيضاء: $cmd" >> "$BRIDGE/logs/executor.log"
+  fi
+  mv "$f" "$BRIDGE/done/$(basename "$f").$ts"
+done

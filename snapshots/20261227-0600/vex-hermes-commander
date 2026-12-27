@@ -1,0 +1,87 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# ═══════════════════════════════════════════════════════
+#  vex-hermes-commander v1.0 — جسر التحكم: Hermes يوقظ
+#  المكونات ويصلحها بنفسه عبر مجلد أوامر مشترك + مراقب
+# ═══════════════════════════════════════════════════════
+set -u
+PKG="/data/data/com.termux/files/usr/bin"
+BRIDGE="$HOME/vex-bridge"
+NOTIFY="$HOME/vex-notify.sh"
+notify() { [ -x "$NOTIFY" ] && "$PKG/bash" "$NOTIFY" "🧠 $1" 2>/dev/null; }
+
+echo "═══ ترقية Hermes: من وكيل إلى متحكم ═══"
+
+# 1) جسر الأوامر المشترك
+mkdir -p "$BRIDGE/pending" "$BRIDGE/done" "$BRIDGE/logs"
+echo "✅ 1/5 الجسر جاهز: $BRIDGE"
+
+# 2) مراقب التنفيذ في Termux (ينفّذ أوامر Hermes كل دقيقة)
+cat > ~/vex-bridge-executor << 'EXEC_EOF'
+#!/data/data/com.termux/files/usr/bin/bash
+# ينفّذ أوامر Hermes المعلقة — أمر واحد لكل دورة، مع قائمة بيضاء صارمة
+set -u
+BRIDGE="$HOME/vex-bridge"
+PKG="/data/data/com.termux/files/usr/bin"
+ALLOWED="start-hermes|stop-hermes|start-openclaw|start-freellmapi|heal-9router|status-all|run-guard|run-evolve"
+shopt -s nullglob
+for f in "$BRIDGE/pending"/*.cmd; do
+  cmd=$(cat "$f" 2>/dev/null)
+  ts=$(date +%s)
+  if echo "$cmd" | grep -qE "^($ALLOWED)$"; then
+    case "$cmd" in
+      start-hermes)    proot-distro login ubuntu -- 'pgrep -f "hermes" >/dev/null || nohup hermes >/dev/null 2>&1 & sleep 3' ;;
+      stop-hermes)     proot-distro login ubuntu -- 'pkill -f hermes' ;;
+      start-openclaw)  proot-distro login ubuntu -- 'pgrep -f openclaw >/dev/null || nohup openclaw >/dev/null 2>&1 & sleep 3' ;;
+      start-freellmapi) proot-distro login ubuntu -- 'pgrep -f freellmapi >/dev/null || nohup freellmapi >/dev/null 2>&1 & sleep 3' ;;
+      heal-9router)    "$PKG/bash" "$HOME/vex-9router" heal ;;
+      run-guard)       [ -x "$HOME/vex-guard" ] && "$PKG/bash" "$HOME/vex-guard" ;;
+      run-evolve)      [ -x "$HOME/vex-evolve" ] && "$PKG/bash" "$HOME/vex-evolve" ;;
+      status-all)      "$PKG/bash" "$HOME/vex-9router" status > "$BRIDGE/logs/status-$(date +%H%M).txt" 2>&1 ;;
+    esac
+    echo "[$(date '+%H:%M:%S')] ✅ $cmd" >> "$BRIDGE/logs/executor.log"
+    [ -x "$NOTIFY" ] && "$PKG/bash" "$HOME/vex-notify.sh" "🧠 Hermes نفّذ: $cmd" 2>/dev/null
+  else
+    echo "[$(date '+%H:%M:%S')] 🚫 رُفض أمر خارج القائمة البيضاء: $cmd" >> "$BRIDGE/logs/executor.log"
+  fi
+  mv "$f" "$BRIDGE/done/$(basename "$f").$ts"
+done
+EXEC_EOF
+chmod +x ~/vex-bridge-executor
+( crontab -l 2>/dev/null | grep -v 'vex-bridge-executor'
+  echo "* * * * * $PKG/bash $HOME/vex-bridge-executor" ) | crontab -
+echo "✅ 2/5 مراقب التنفيذ مجدول (كل دقيقة — مع قائمة بيضاء)"
+
+# 3) ربط الجسر داخل Ubuntu عند كل دخول (تعديل vex-hermes-boot إن وُجد)
+BOOT="$HOME/.termux/boot/vex-hermes-boot"
+if [ -f "$BOOT" ] && ! grep -q 'vex-bridge' "$BOOT"; then
+  sed -i 's|proot-distro login ubuntu|proot-distro login ubuntu --bind '"$BRIDGE"':/vex-bridge|g' "$BOOT"
+fi
+echo "✅ 3/5 الجسر مربوط بالإقلاع (vex-hermes-boot يمرّر --bind)"
+
+# 4) أوامر التحكم في ذاكرة Hermes الدائمة
+proot-distro login ubuntu --bind "$BRIDGE":/vex-bridge -- bash -c '
+mkdir -p /root/.hermes/memories
+grep -q "متحكم رئيسي" /root/.hermes/memories/AGENT_RULES.md 2>/dev/null || cat >> /root/.hermes/memories/AGENT_RULES.md << "CMD_EOF"
+
+## 🧠 صلاحيات المتحكم الرئيسي (رُسّخت 2026-12-05 — دائمة)
+أنت الآن متحكم المنظومة. لإيقاظ أو إصلاح أي مكوّن بطلب من المستخدم:
+اكتب أمرًا واحدًا في ملف داخل /vex-bridge/pending/ بالصيغة:
+  echo "اسم-الأمر" > /vex-bridge/pending/cmd-$(date +%s).cmd
+الأوامر المسموحة فقط (يُنفَّذها مراقب Termux خلال دقيقة):
+  start-hermes · stop-hermes · start-openclaw · start-freellmapi
+  heal-9router · run-guard · run-evolve · status-all
+النتائج تظهر في /vex-bridge/logs/ — اقرأها قبل أن تُبلغ المستخدم.
+لا تكتب أي أمر آخر — القائمة البيضاء ترفضه وتسجّل المحاولة.
+CMD_EOF
+echo "✅ صلاحيات المتحكم في ذاكرة Hermes الدائمة"
+'
+echo "✅ 4/5 Hermes يعرف أوامره الجديدة"
+
+# 5) اختبار الجسر الحي: Hermes-Style أمر تجريبي آمن
+echo "status-all" > "$BRIDGE/pending/cmd-test-$(date +%s).cmd"
+echo "✅ 5/5 أمر تجريبي (status-all) في الانتظار — سيُنفَّذ خلال دقيقة"
+echo ""
+echo "═══ ✅ Hermes صار متحكمًا رئيسيًا حقيقيًا ═══"
+echo "🧪 التحقق خلال دقيقة: ls ~/vex-bridge/done/ — إن ظهر ملف .cmd فالجسر حي"
+echo "🧪 ثم جرّب: اطلب من Hermes نفسه «أصلح 9Router» وشاهد ~/vex-bridge/logs/executor.log"
+notify "Hermes رُقيّ إلى متحكم رئيسي — جسر الأوامر حي"

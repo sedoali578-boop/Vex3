@@ -1,0 +1,27 @@
+#!/data/data/com.termux/files/usr/bin/bash
+set -u
+PKG="/data/data/com.termux/files/usr/bin"
+REPO_DIR="$HOME/Vex3"; GH_USER="sedoali578-boop"
+[ -f ~/.gh-token ] || { echo "❌ لا يوجد ~/.gh-token"; exit 1; }
+GH_TOKEN=$(cat ~/.gh-token)
+if [ ! -d "$REPO_DIR/.git" ]; then
+  git clone "https://x-access-token:$GH_TOKEN@github.com/$GH_USER/Vex3.git" "$REPO_DIR" 2>/dev/null \
+    || { echo "❌ فشل الاستنساخ — تحقق من الرمز والمستودع"; exit 1; }
+fi
+cd "$REPO_DIR" && git pull --rebase >/dev/null 2>&1
+STAMP=$(date +%Y%m%d-%H%M); mkdir -p "snapshots/$STAMP"
+cp ~/vex ~/vex-master ~/vex-9router ~/vex-hermes-commander ~/vex-bridge-executor \
+   ~/vex-backup ~/vex-gh-backup ~/vex-notify.sh "snapshots/$STAMP/" 2>/dev/null
+cp ~/.termux/boot/vex-hermes-boot "snapshots/$STAMP/" 2>/dev/null
+crontab -l > "snapshots/$STAMP/crontab.txt" 2>/dev/null
+proot-distro login ubuntu -- bash -c '
+  tar -czf /vex-bridge/ubuntu-state.tar.gz /root/.hermes/memories /root/.openclaw/openclaw.json 2>/dev/null
+' && mv "$HOME/vex-bridge/ubuntu-state.tar.gz" "$REPO_DIR/snapshots/$STAMP/" 2>/dev/null
+if grep -rlE '(ghp_[A-Za-z0-9]{20,}|gsk_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9]{30,})' "snapshots/$STAMP/" >/dev/null 2>&1; then
+  echo "🚫 رُفض الرفع: أسرار مكتشفة في النسخة!"; exit 1
+fi
+git add -A && git commit -m "VEX3 backup $STAMP" >/dev/null 2>&1
+git push origin main 2>/dev/null || git push origin master 2>/dev/null \
+  || { echo "❌ فشل الدفع إلى GitHub"; exit 1; }
+echo "✅ رُفعت نسخة إلى GitHub: snapshots/$STAMP"
+[ -x "$HOME/vex-notify.sh" ] && "$PKG/bash" "$HOME/vex-notify.sh" "☁️ نسخة GitHub أُرفعت ($STAMP)" 2>/dev/null

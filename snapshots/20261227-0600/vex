@@ -1,0 +1,107 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# VEX3 — Running the smart system with nanoMuse integration
+check() { curl -s -o /dev/null -w "%{http_code}" --max-time 4 "$1"; }
+
+# Handle subcommands
+SUBCOMMAND="${1:-}"
+
+case "$SUBCOMMAND" in
+  ai)
+    echo "── OpenClaude: بدء المنصة ──"
+    echo "VEX3 will now attempt to open OpenClaude interface."
+    echo "If this is the first run, you'll be prompted to select a provider."
+    echo ""
+    echo "Available provider options:"
+    echo "  1) OpenAI-compatible (Groq, OpenRouter, etc.)"
+    echo "  2) OpenClaw native"
+    echo "  3) Custom endpoint"
+    echo ""
+    echo "To configure, access the dashboard at: http://127.0.0.1:8081/vex_dashboard"
+    echo "and use the Gemini AI panel for natural language commands."
+    echo "Or run 'vex' to view full system status."
+    ;;
+
+  *)
+    # Default: Full VEX3 system startup
+    echo "── VEX3: فحص المنظومة وبدء nanoMuse ──"
+
+    # إعدادات البيئة
+    export VEX_MCP_ENDPOINT="${VEX_MCP_ENDPOINT:-http://localhost:8081/api/vex}"
+    export VEX_NANOMUSE_ENABLED="${VEX_NANOMUSE_ENABLED:-true}"
+    export VEX_GEMINI_ENABLED="${VEX_GEMINI_ENABLED:-true}"
+
+    # FreeLLMAPI (منفذ 3001)
+    if [ "$(check http://127.0.0.1:3001/)" = "200" ]; then
+      echo "🟢 FreeLLMAPI :3001 تعمل"
+    else
+      echo "🟡 تشغيل FreeLLMAPI..."
+      nohup proot-distro login ubuntu -- bash -c 'cd /root/freellmapi/server && exec node dist/index.js' >> $HOME/freellm-termux.log 2>&1 &
+      sleep 10
+      code=$(check http://127.0.0.1:3001/)
+      [ "$code" = "200" ] && echo "🟢 FreeLLMAPI began (HTTP 200)" || echo "🔴 FreeLLMAPI لم تستجب (HTTP $code) — راجع ~/freellm-termux.log"
+    fi
+
+    # Hermes (منفذ 9119)
+    if [ "$(check http://127.0.0.1:9119/)" != "000" ]; then
+      echo "🟢 Hermes :9119 يعمل"
+    else
+      echo "🟡 تشغيل Hermes..."
+      nohup bash $HOME/hermes-autostart.sh >> $HOME/hermes-termux.log 2>&1 &
+      sleep 10
+      code=$(check http://127.0.0.1:9119/)
+      [ "$code" != "000" ] && echo "🟢 Hermes began (HTTP $code)" || echo "🔴 Hermes لم يستجب — راجع ~/hermes-termux.log"
+    fi
+
+    # MCP Proxy (منفذ 3006 — فحص الجذر)
+    MCP_CODE=$(check http://127.0.0.1:3006/)
+    if [ "$MCP_CODE" = "000" ]; then
+      echo "🟡 تشغيل MCP Proxy..."
+      cd $HOME/vex-mcp
+      nohup npx -y @srbhptl39/mcp-superassistant-proxy@0.1.9 --config ./mcp-config.json --outputTransport sse --port 3006 >> $HOME/vex-mcp-proxy.log 2>&1 &
+      sleep 15
+    fi
+    echo "MCP Proxy :3006 → HTTP $(check http://127.0.0.1:3006/)"
+
+    # النموذج المحلي (منفذ 8080)
+    if [ "$(check http://127.0.0.1:8080/v1/models)" = "200" ]; then
+      echo "🟢 النموذج المحلي :8080 يعمل"
+    else
+      echo "🟡 تشغيل النموذج المحلي..."
+      nohup llama-server -m $HOME/models/qwen2.5-0.5b-q4_k_m.gguf \
+        --host 127.0.0.1 --port 8080 \
+        --ctx-size 2048 --threads 4 \
+        --cors-origins localhost >> $HOME/llama-local.log 2>&1 &
+      sleep 8
+    fi
+    echo "النموذج المحلي :8080 → HTTP $(check http://127.0.0.1:8080/v1/models)"
+
+    # VEX Dashboard (منفذ 8081 - مع nanoMuse Integration)
+    if [ "$(check http://127.0.0.1:8081/vex_dashboard)" = "200" ]; then
+      echo "🟢 VEX Dashboard :8081 يعمل"
+    else
+      echo "🟡 بدء VEX Dashboard على المنفذ 8081..."
+      nohup proot-distro login ubuntu -- bash -c 'cd /root/.hermes/cache/scratch/ewallet_project/web_app && /usr/bin/python3 app.py' >> $HOME/vex-dashboard.log 2>&1 &
+      sleep 8
+    fi
+    echo "VEX Dashboard :8081 → HTTP $(check http://127.0.0.1:8081/vex_dashboard)"
+
+    # nanoMuse status check (optional)
+    if [ "$VEX_NANOMUSE_ENABLED" = "true" ]; then
+      echo "🟡 التحقق من nanoMuse状态..."
+      NANO_CODE=$(check http://127.0.0.1:8081/api/vex/gemini -d '{"request":"nanomuse status"}' 2>/dev/null || echo "000")
+      if [ "$NANO_CODE" = "200" ]; then
+        echo "🟢 nanoMuse مفعل ويعمل"
+      else
+        echo "🟡 nanoMuse جاري التهيئة... (يمكنك استخدام 'nanomuse status' بعد startup)"
+      fi
+    fi
+
+    echo "── الحالة النهائية ──"
+    echo "FreeLLMAPI :3001 → HTTP $(check http://127.0.0.1:3001/)"
+    echo "Hermes :9119 → HTTP $(check http://127.0.0.1:9119/)"
+    echo "MCP Proxy :3006 → HTTP $(check http://127.0.0.1:3006/)"
+    echo "النموذج المحلي :8080 → HTTP $(check http://127.0.0.1:8080/v1/models)"
+    echo "VEX Dashboard :8081 → HTTP $(check http://127.0.0.1:8081/vex_dashboard)"
+    echo " nanoMuse integration: ${VEX_NANOMUSE_ENABLED}"
+    ;;
+esac
